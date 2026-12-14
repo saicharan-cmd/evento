@@ -28,7 +28,6 @@ services:
   - type: web
     name: evento
     runtime: static
-    region: singapore
     rootDir: frontend
     buildCommand: npm ci && npm run build
     staticPublishPath: ./dist
