@@ -61,3 +61,34 @@ def test_kafka_sasl_kwargs():
     assert managed["ssl_context"] is not None
     with pytest.raises(ValueError):
         kafka_client_kwargs(Settings(kafka_security_protocol="SASL_SSL"))
+
+
+def test_embed_worker_default_off_and_env_parse(monkeypatch):
+    from app.config import Settings
+    assert Settings().embed_worker is False
+    monkeypatch.setenv("EMBED_WORKER", "true")
+    assert Settings().embed_worker is True
+
+
+@pytest.mark.asyncio
+async def test_supervised_worker_retries_instead_of_crashing():
+    import asyncio
+    from app.config import Settings
+    from app.kafka_client import _supervised, worker_status
+
+    calls = 0
+
+    async def always_down(settings):
+        nonlocal calls
+        calls += 1
+        raise ConnectionError("kafka unavailable")
+
+    task = asyncio.create_task(_supervised("relay", always_down, Settings()))
+    await asyncio.sleep(0.2)
+    assert calls == 1
+    assert worker_status["relay"] == "retrying"
+    assert "kafka unavailable" in worker_status["last_error"]
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert worker_status["relay"] == "stopped"

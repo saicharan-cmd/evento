@@ -74,3 +74,23 @@ async def test_cors_allows_frontend_origin(client):
         assert r.headers.get("access-control-allow-origin") == "http://localhost:5173"
         r = await c.get("/health", headers={"Origin": "http://evil.example.com"})
         assert "access-control-allow-origin" not in r.headers
+
+
+@pytest.mark.asyncio
+async def test_ready_degraded_when_embedded_kafka_down(client, monkeypatch):
+    from app.kafka_client import worker_status
+    monkeypatch.setattr(main_module.settings, "embed_worker", True)
+    monkeypatch.setitem(worker_status, "mode", "embedded")
+    monkeypatch.setitem(worker_status, "relay", "retrying")
+    monkeypatch.setitem(worker_status, "consumer", "retrying")
+    async with client as c:
+        r = await c.get("/ready")
+        assert r.status_code == 503
+        body = r.json()
+        assert body["status"] == "degraded" and body["database"] == "ok"
+        assert body["worker"]["relay"] == "retrying"
+        # API itself still serves while Kafka is down.
+        assert (await c.get("/health")).status_code == 200
+        r = await c.post("/api/v1/events", json=PAYMENT)
+        assert r.status_code == 201
+        assert r.json()["status"] == "PENDING"

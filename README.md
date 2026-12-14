@@ -460,3 +460,7 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for making Evento live:
 - **Render:** `render.yaml` Blueprint (static frontend, API, worker,
   Postgres, Key Value) + external managed Kafka over SASL/TLS. Note the
   worker needs a paid Render plan; there is no free background worker.
+- **No-card free:** `render-free.yaml` Blueprint — Render free static site
+  + free web service running API and worker together
+  (`EMBED_WORKER=true`), Aiven free Kafka, Neon free Postgres, Upstash
+  free Redis. Sleeps when idle; see Option C in DEPLOYMENT.md.

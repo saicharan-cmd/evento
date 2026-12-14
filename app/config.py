@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     outbox_poll_seconds: float = 1.0
     stale_processing_seconds: int = 300
     log_level: str = "INFO"
+    # EMBED_WORKER=true runs the outbox relay + Kafka consumer inside the
+    # API process (free-tier single-service deploys). Default off: run the
+    # separate worker (python -m app.worker) in Docker/VPS/paid deploys so
+    # the worker is never duplicated.
+    embed_worker: bool = False
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -20,6 +20,12 @@ from .services import due_retries, process_event, recover_stale_processing
 
 log = logging.getLogger(__name__)
 
+# Live worker status, surfaced honestly by /ready in embedded mode.
+# "connected" only after the Kafka client actually started; a powered-off
+# free-tier broker leaves this "retrying" while the API keeps serving.
+worker_status: dict = {"mode": "separate", "relay": "stopped",
+                       "consumer": "stopped", "last_error": None}
+
 
 def kafka_client_kwargs(settings: Settings) -> dict:
     """Connection kwargs shared by producer and consumer.
@@ -73,6 +79,7 @@ async def consume_loop(settings: Settings) -> None:
         enable_auto_commit=False, auto_offset_reset="earliest",
         **kafka_client_kwargs(settings))
     await consumer.start()
+    worker_status["consumer"] = "connected"
     try:
         async for msg in consumer:
             try:
@@ -95,6 +102,7 @@ async def relay_loop(settings: Settings) -> None:
     producer = AIOKafkaProducer(acks="all", enable_idempotence=True,
                                 **kafka_client_kwargs(settings))
     await producer.start()
+    worker_status["relay"] = "connected"
     try:
         while True:
             try:
@@ -121,8 +129,53 @@ async def seed_handlers() -> None:
         await session.commit()
 
 
+async def _supervised(name: str, factory, settings: Settings) -> None:
+    """Run one worker loop forever, retrying with backoff.
+
+    Kafka being down at boot (e.g. Aiven free tier powered off after idle)
+    must never crash the API in embedded mode: accepted events wait safely
+    in the outbox / stay PENDING until the broker returns.
+    """
+    delay = 2.0
+    while True:
+        try:
+            worker_status[name] = "connecting"
+            await factory(settings)
+            worker_status[name] = "stopped"
+            log.warning("%s loop exited; restarting", name)
+        except asyncio.CancelledError:
+            worker_status[name] = "stopped"
+            raise
+        except Exception as exc:
+            worker_status[name] = "retrying"
+            worker_status["last_error"] = f"{type(exc).__name__}: {exc}"[:300]
+            log.exception("%s loop failed; retrying in %.0fs", name, delay)
+        try:
+            await asyncio.sleep(delay)
+        except asyncio.CancelledError:
+            worker_status[name] = "stopped"
+            raise
+        delay = min(delay * 2, 60.0)
+
+
+async def run_worker_supervised(settings: Settings, mode: str = "separate") -> None:
+    """Seed handlers (retrying while DB warms up) + supervised relay/consumer."""
+    worker_status["mode"] = mode
+    while True:
+        try:
+            await seed_handlers()
+            break
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            worker_status["last_error"] = f"{type(exc).__name__}: {exc}"[:300]
+            log.exception("seed_handlers failed; retrying in 5s")
+            await asyncio.sleep(5)
+    await asyncio.gather(_supervised("relay", relay_loop, settings),
+                         _supervised("consumer", consume_loop, settings))
+
+
 async def run_worker() -> None:
     settings = get_settings()
     setup_logging(settings.log_level)
-    await seed_handlers()
-    await asyncio.gather(relay_loop(settings), consume_loop(settings))
+    await run_worker_supervised(settings, mode="separate")

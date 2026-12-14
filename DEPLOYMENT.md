@@ -92,6 +92,88 @@ submit → duplicate → `COMPLETED` checks as above.
 
 ---
 
+## Option C — No-card free deployment (Render + Aiven + Neon + Upstash)
+
+For when a VPS/Oracle account is not possible (Oracle signup asks for a
+card). Everything below is free and needs **no credit card**. The trick:
+Render background workers have no free plan, so the API process also runs
+the worker with `EMBED_WORKER=true` (outbox relay + Kafka consumer +
+stale-processing recovery as supervised background tasks). One free Render
+web service does both jobs. `render-free.yaml` is the ready Blueprint;
+`render.yaml` (Option B, paid worker) is unchanged.
+
+| Part | Free service | Notes |
+|---|---|---|
+| Frontend | Render static site | `evento` |
+| API + worker | Render free web service | `evento-api`, `EMBED_WORKER=true` |
+| Kafka | Aiven free tier | SASL_SSL, SCRAM-SHA-256 |
+| PostgreSQL | Neon free | No 30-day expiry (unlike Render free Postgres) |
+| Redis | Upstash free | Rate limiting only |
+
+### Honest tradeoffs
+
+- The free Render web service **spins down after ~15 minutes idle** and
+  takes about a minute to wake on the next request. While asleep, nothing
+  processes — but accepted events wait safely in Postgres/the outbox and
+  complete after wake-up. First dashboard load after idle is slow.
+- Aiven free Kafka **powers off after ~24 hours with no produce/consume**
+  (topic data can be lost on shutdown; config is kept). Wake it with one
+  click in the Aiven Console (Power on). While Kafka is down the API keeps
+  serving, events stay `PENDING`, and `/ready` reports `503 degraded` with
+  worker status instead of pretending everything is fine. The embedded
+  worker retries with backoff and recovers by itself once Kafka is back.
+- Aiven free limits: ~250 KiB/s throughput, up to 5 topics x 2 partitions,
+  ~3-day retention, one free Kafka per organization. Plenty for a demo.
+- Neon free Postgres scales to zero when idle; first query after idle is
+  slower. Use the **direct (non-pooled)** connection string — the pooled
+  PgBouncer endpoint can break asyncpg prepared statements.
+- If Redis/Upstash is unreachable, rate limiting falls back to in-memory;
+  idempotency never depends on Redis.
+- Do not run a separate worker while `EMBED_WORKER=true`.
+
+### Steps
+
+1. **Aiven free Kafka** (aiven.io, no card): create account -> create
+   service -> Apache Kafka -> **Free** plan. When it is running:
+   - Topics -> create topic **`events`** (2 partitions is fine).
+   - Overview/Connection information: note the **Service URI** host:port
+     (bootstrap server), username (usually `avnadmin`), and password.
+2. **Neon free Postgres** (neon.tech, no card): create account -> new
+   project `evento` -> copy the connection string. Use the direct host
+   (the one **without** `-pooler`). `postgres://...?sslmode=require` is
+   normalized automatically by the app.
+3. **Upstash free Redis** (upstash.com, no card): create account -> Redis
+   -> create database `evento` -> copy the `rediss://...` URL.
+4. **Render Blueprint**: dashboard -> **New -> Blueprint** -> connect
+   `saicharan-cmd/evento` -> set **Blueprint Path** to `render-free.yaml`
+   -> review (both services must show **Free**) -> apply. Render prompts
+   for the `sync: false` env vars; enter secrets **only in the Render
+   dashboard, never in chat or git**:
+   - `DATABASE_URL` = Neon connection string
+   - `REDIS_URL` = Upstash `rediss://...` URL
+   - `KAFKA_BOOTSTRAP_SERVERS` = Aiven host:port
+   - `KAFKA_SASL_USERNAME` / `KAFKA_SASL_PASSWORD` = Aiven credentials
+   - `CORS_ORIGINS` = frontend URL, e.g. `https://evento.onrender.com`
+   - `VITE_API_BASE_URL` = API URL, e.g. `https://evento-api.onrender.com`
+     (if Render added a suffix to either service name, use the actual
+     URLs from the dashboard; then redeploy the static site, because
+     `VITE_API_BASE_URL` is baked in at build time, and update
+     `CORS_ORIGINS` on the API to match the real frontend origin).
+5. **Verify**: open the frontend URL (allow ~1 minute for first wake),
+   submit an event -> `201`, status becomes `COMPLETED`; send duplicate ->
+   `200 duplicate`, still one business record. Check
+   `https://<api-url>/ready` -> `ready`, `kafka: connected`.
+
+### Wake-up routine (after idle days)
+
+1. Aiven Console -> Kafka service -> **Power on** if powered off.
+2. Open the frontend URL and wait for the free web service to wake.
+3. `/ready` should go from `degraded` to `ready` within a minute or two;
+   queued `PENDING` events then complete on their own.
+
+
+---
+
 ## Environment variables
 
 | Variable | Used by | Notes |
@@ -106,6 +188,7 @@ submit → duplicate → `COMPLETED` checks as above.
 | `CORS_ORIGINS` | API | Comma-separated frontend origins |
 | `VITE_API_BASE_URL` | frontend build | Only for split frontend/API hosting |
 | `RATE_LIMIT_PER_MINUTE` | API | Lower it for a public demo (e.g. 120) |
+| `EMBED_WORKER` | API | `true` runs relay+consumer inside the API process (Option C); default off |
 | `PORT` | API | Set by Render; defaults to 8000 |
 
 ## Public-demo safety checklist

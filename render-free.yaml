@@ -1,0 +1,90 @@
+# Evento on Render — NO-CARD FREE path (see DEPLOYMENT.md, Option C).
+#
+# Everything here is free and needs no credit card:
+#   * evento (static frontend) .... Render free static site
+#   * evento-api (web, free) ...... Render free web service running BOTH the
+#                                   FastAPI API and the worker
+#                                   (EMBED_WORKER=true: outbox relay + Kafka
+#                                   consumer in the same process), because
+#                                   Render background workers have no free plan
+#   * Postgres .................... Neon free (external, prompted below);
+#                                   Render free Postgres also works but
+#                                   expires after 30 days
+#   * Redis ....................... Upstash free (external, prompted below);
+#                                   rate limiting only, app degrades to an
+#                                   in-memory limiter if Redis is down
+#   * Kafka ....................... Aiven free tier (external, prompted
+#                                   below); powers off after ~24h idle
+#
+# Tradeoffs (documented in DEPLOYMENT.md): the free web service spins down
+# after ~15 min idle and takes about a minute to wake; while asleep nothing
+# processes, but accepted events wait safely in Postgres/outbox.
+#
+# In Render: New -> Blueprint -> connect saicharan-cmd/evento ->
+# Blueprint Path: render-free.yaml. Secrets are prompted (sync: false)
+# and never stored in git. Enter them only in the Render dashboard.
+
+services:
+  - type: web
+    name: evento
+    runtime: static
+    region: singapore
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      # Set to the API's public URL. If the service names above were free
+      # this is https://evento-api.onrender.com; if Render added a suffix,
+      # use the actual evento-api URL shown in the dashboard, then redeploy
+      # this static site (the value is baked in at build time).
+      - key: VITE_API_BASE_URL
+        sync: false
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
+  - type: web
+    name: evento-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      # API + worker in one free web service. Do NOT also run a separate
+      # worker with this on (that would duplicate the relay/consumer).
+      - key: EMBED_WORKER
+        value: "true"
+      # Neon free Postgres connection string (direct, non-pooled host;
+      # postgres://... is normalized automatically). Render free Postgres
+      # connection string also works, but expires after 30 days.
+      - key: DATABASE_URL
+        sync: false
+      # Upstash free Redis URL (rediss://...). Rate limiting only.
+      - key: REDIS_URL
+        sync: false
+      # Frontend origin, e.g. https://evento.onrender.com (use the actual
+      # static-site URL if Render added a suffix to the name).
+      - key: CORS_ORIGINS
+        sync: false
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "120"
+      # Aiven free Kafka (SASL_SSL + SCRAM-SHA-256).
+      - key: KAFKA_BOOTSTRAP_SERVERS
+        sync: false # Aiven service URI host:port
+      - key: KAFKA_TOPIC
+        value: events
+      - key: KAFKA_CONSUMER_GROUP
+        value: event-processors
+      - key: KAFKA_SECURITY_PROTOCOL
+        value: SASL_SSL
+      - key: KAFKA_SASL_MECHANISM
+        value: SCRAM-SHA-256
+      - key: KAFKA_SASL_USERNAME
+        sync: false # usually avnadmin
+      - key: KAFKA_SASL_PASSWORD
+        sync: false
