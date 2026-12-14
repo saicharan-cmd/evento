@@ -541,17 +541,25 @@ export default function App() {
                 Format JSON
               </button>
             </div>
-            <p className="hint">
-              Tip: submit once (201), then “Send duplicate” — you should get 200 with the stored
-              result and no second business effect. Change the amount but keep the same Event ID to
-              see a 409.
+            <div className="hint how-it-works">
+              <p>
+                <strong>Why it works:</strong> Kafka delivers at least once, so the same event can
+                arrive twice. Evento makes the business effect happen only once — a duplicate
+                payment never creates a second ledger entry.
+              </p>
+              <p>
+                <strong>How it works:</strong> every event has a unique Event ID. The first submit
+                (201) is saved in PostgreSQL with a transactional outbox, published to Kafka, and
+                processed by the worker. “Send duplicate” returns 200 with the stored result
+                instead of processing again. Same Event ID with a changed payload is rejected
+                with 409.
+              </p>
               {lastSubmitted && (
-                <>
-                  {' '}
+                <p>
                   Last submitted: <code>{lastSubmitted.event_id}</code>
-                </>
+                </p>
               )}
-            </p>
+            </div>
           </form>
 
           <h2 className="panel-subtitle">Replay events</h2>

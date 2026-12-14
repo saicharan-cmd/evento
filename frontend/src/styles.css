@@ -177,6 +177,8 @@ button.primary { background: var(--accent); color: var(--accent-text); border-co
 .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
 .hint { color: var(--muted); font-size: 0.86rem; line-height: 1.45; }
 .hint-tight { margin: -4px 0 0; font-weight: 400; }
+.how-it-works p { margin: 8px 0 0; }
+.how-it-works strong { color: var(--text); }
 .field-error { color: var(--err); font-size: 0.88rem; }
 
 .toggle { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; }
