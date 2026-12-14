@@ -87,3 +87,7 @@ services:
         sync: false # usually avnadmin
       - key: KAFKA_SASL_PASSWORD
         sync: false
+      # Aiven project CA PEM (Aiven console -> service -> Show CA).
+      # Required: Aiven's chain is self-signed for system trust stores.
+      - key: KAFKA_SSL_CA_PEM
+        sync: false

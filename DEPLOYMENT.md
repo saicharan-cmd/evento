@@ -183,7 +183,7 @@ web service does both jobs. `render-free.yaml` is the ready Blueprint;
 | `KAFKA_SECURITY_PROTOCOL` | worker | `PLAINTEXT` local, `SASL_SSL` managed |
 | `KAFKA_SASL_MECHANISM` | worker | `PLAIN` or `SCRAM-SHA-256`/`512` |
 | `KAFKA_SASL_USERNAME` / `KAFKA_SASL_PASSWORD` | worker | Managed Kafka credentials; secrets, never commit |
-| `KAFKA_SSL_CAFILE` | worker | Optional CA bundle path |
+| `KAFKA_SSL_CAFILE` / `KAFKA_SSL_CA_PEM` | worker | Optional CA bundle path, or PEM text (Aiven project CA) |
 | `REDIS_URL` | API | Rate limiting only |
 | `CORS_ORIGINS` | API | Comma-separated frontend origins |
 | `VITE_API_BASE_URL` | frontend build | Only for split frontend/API hosting |

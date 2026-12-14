@@ -37,8 +37,14 @@ def kafka_client_kwargs(settings: Settings) -> dict:
     kwargs: dict = {"bootstrap_servers": settings.kafka_bootstrap_servers,
                     "security_protocol": settings.kafka_security_protocol}
     if settings.kafka_security_protocol in ("SSL", "SASL_SSL"):
-        kwargs["ssl_context"] = ssl.create_default_context(
+        ctx = ssl.create_default_context(
             cafile=settings.kafka_ssl_cafile or None)
+        if settings.kafka_ssl_ca_pem:
+            # Managed brokers like Aiven present a project-CA chain that
+            # the system trust store rejects; load the PEM from env.
+            pem = settings.kafka_ssl_ca_pem.replace("\\n", "\n")
+            ctx.load_verify_locations(cadata=pem)
+        kwargs["ssl_context"] = ctx
     if settings.kafka_security_protocol in ("SASL_PLAINTEXT", "SASL_SSL"):
         if not settings.kafka_sasl_username or not settings.kafka_sasl_password:
             raise ValueError(

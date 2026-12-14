@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     kafka_sasl_username: str = ""
     kafka_sasl_password: str = ""
     kafka_ssl_cafile: str = ""  # optional CA bundle path for managed brokers
+    # Aiven uses a project CA (self-signed chain); paste its PEM here when
+    # there is no CA file in the image (e.g. Render). Literal \n is accepted.
+    kafka_ssl_ca_pem: str = ""
     redis_url: str = "redis://localhost:6379/0"
     max_retry_attempts: int = 5
     retry_base_delay_seconds: float = 2.0
