@@ -79,6 +79,13 @@ async def correlation_and_rate_limit(request: Request, call_next):
     return response
 
 
+@app.get("/", tags=["ops"])
+async def root():
+    return {"app": "Evento", "tagline": "Directly connected to events",
+            "docs": "/docs", "health": "/health", "ready": "/ready",
+            "events": "/api/v1/events"}
+
+
 @app.get("/health", tags=["ops"])
 async def health():
     return {"status": "ok"}
