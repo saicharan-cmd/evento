@@ -1,0 +1,112 @@
+# Evento on Render (managed path).
+#
+# COST WARNING — read DEPLOYMENT.md before syncing this Blueprint:
+#   * evento (static frontend) .... free
+#   * evento-api (web, free) ...... free, but spins down after ~15 min idle
+#   * evento-worker ............... PAID: Render has no free background
+#                                   worker plan; starter is about $7/month
+#   * evento-db (Postgres, free) .. free for 30 days, then expires
+#   * evento-redis (Key Value) .... free tier, no persistence
+#   * Kafka ....................... external managed Kafka (e.g. Aiven free
+#                                   tier); credentials are prompted for
+#                                   (sync: false) and never stored in git
+#
+# Syncing this Blueprint creates the paid worker. Only sync it after
+# approving that cost, or use the VPS path in docker-compose.prod.yml.
+
+databases:
+  - name: evento-db
+    plan: free
+    region: singapore
+    databaseName: evento
+    user: evento
+
+services:
+  - type: web
+    name: evento
+    runtime: static
+    region: singapore
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      # Set to the API's public URL, e.g. https://evento-api.onrender.com
+      - key: VITE_API_BASE_URL
+        sync: false
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
+  - type: web
+    name: evento-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: evento-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          name: evento-redis
+          type: keyvalue
+          property: connectionString
+      - key: CORS_ORIGINS
+        sync: false # e.g. https://evento.onrender.com
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "120"
+      - fromGroup: evento-kafka
+
+  - type: worker
+    name: evento-worker
+    runtime: docker
+    plan: starter # PAID (~$7/month) — no free worker plan on Render
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: sh -c "alembic upgrade head && python -m app.worker"
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: evento-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          name: evento-redis
+          type: keyvalue
+          property: connectionString
+      - fromGroup: evento-kafka
+
+  - type: keyvalue
+    name: evento-redis
+    plan: free
+    region: singapore
+    maxmemoryPolicy: allkeys-lru
+    ipAllowList: []
+
+envVarGroups:
+  - name: evento-kafka
+    envVars:
+      - key: KAFKA_BOOTSTRAP_SERVERS
+        sync: false # managed Kafka host:port
+      - key: KAFKA_TOPIC
+        value: events
+      - key: KAFKA_CONSUMER_GROUP
+        value: event-processors
+      - key: KAFKA_SECURITY_PROTOCOL
+        value: SASL_SSL
+      - key: KAFKA_SASL_MECHANISM
+        sync: false # PLAIN for Confluent, SCRAM-SHA-256 for Aiven/Redpanda
+      - key: KAFKA_SASL_USERNAME
+        sync: false
+      - key: KAFKA_SASL_PASSWORD
+        sync: false
